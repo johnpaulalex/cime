@@ -581,6 +581,7 @@ class SystemTestsCommon(object):
                 do_baseline_ops = self._case.get_value("RESUBMIT") == 0
 
             self.run_phase()
+            self._check_resubmitted_run()
             if self._case.get_value("GENERATE_BASELINE"):
                 if do_baseline_ops:
                     self._phase_modifying_call(GENERATE_PHASE, self._generate_baseline)
@@ -655,6 +656,22 @@ class SystemTestsCommon(object):
         # We return success if the run phase worked; memleaks, diffs will NOT be taken into account
         # with this return value.
         return success
+
+    def _check_resubmitted_run(self):
+        """
+        Raise an exception if this run resubmitted the test and the resubmitted run failed.
+        """
+        # With a job scheduler the resubmitted run is a separate job that records its own
+        # status. Without one it has already finished, inside run_phase, and EnvBatch only
+        # logs its exception, so its status in the TestStatus file is the only sign of failure.
+        if self._case.get_value("BATCH_SYSTEM") == "none":
+            latest = TestStatus(
+                test_dir=self._orig_caseroot, test_name=self._casebaseid
+            )
+            expect(
+                latest.get_status(RUN_PHASE) != TEST_FAIL_STATUS,
+                "The resubmitted run failed, see TestStatus.log",
+            )
 
     def run_phase(self):
         """

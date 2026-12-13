@@ -19,6 +19,13 @@ from CIME.SystemTests.system_tests_common import (
 )
 from CIME.SystemTests.system_tests_compare_two import SystemTestsCompareTwo
 from CIME.SystemTests.system_tests_compare_n import SystemTestsCompareN
+from CIME.test_status import (
+    RUN_PHASE,
+    TEST_FAIL_STATUS,
+    TEST_PASS_STATUS,
+    TestStatus,
+)
+from CIME.utils import CIMEError
 
 CPLLOG = """
  tStamp_write: model date =   00010102       0 wall clock = 2023-09-19 19:39:42 avg dt =     0.33 dt =     0.33
@@ -168,6 +175,55 @@ def test_system_tests_init_does_not_call_set_value():
 
     # Assert
     assert offenders == {}
+
+
+def run_with_resubmitted_status(tempdir, batch_system, resubmitted_status):
+    """Run a system test whose run phase leaves resubmitted_status in the TestStatus file.
+
+    Returns the exception raised by the run, or None, and the final status of the run.
+    """
+    common, case, _ = create_system_test(tempdir)
+    caseroot = common._get_caseroot()
+    case.get_value.side_effect = {"BATCH_SYSTEM": batch_system}.get
+
+    def run_phase():
+        # A run nested in this one has its own TestStatus object for the same file
+        with TestStatus(test_dir=caseroot) as nested_status:
+            nested_status.set_status(RUN_PHASE, resubmitted_status)
+
+    error = None
+    with mock.patch.object(common, "run_phase", run_phase), mock.patch.object(
+        common, "_resetup_case"
+    ), mock.patch.object(common, "_phase_modifying_call"):
+        try:
+            common.run()
+        except CIMEError as e:
+            error = e
+
+    return error, TestStatus(test_dir=caseroot).get_status(RUN_PHASE)
+
+
+class TestResubmittedRunStatus:
+    def test_failure_without_job_scheduler(self, tmp_path):
+        """A failed resubmitted run fails the system test when it ran inside this run."""
+        error, status = run_with_resubmitted_status(tmp_path, "none", TEST_FAIL_STATUS)
+
+        assert "resubmitted run failed" in str(error)
+        assert status == TEST_FAIL_STATUS
+
+    def test_success_without_job_scheduler(self, tmp_path):
+        """A successful resubmitted run leaves the system test passing."""
+        error, status = run_with_resubmitted_status(tmp_path, "none", TEST_PASS_STATUS)
+
+        assert error is None
+        assert status == TEST_PASS_STATUS
+
+    def test_failure_with_job_scheduler(self, tmp_path):
+        """With a job scheduler this run still reports only its own result."""
+        error, status = run_with_resubmitted_status(tmp_path, "pbs", TEST_FAIL_STATUS)
+
+        assert error is None
+        assert status == TEST_PASS_STATUS
 
 
 class TestUnitSystemTests:
