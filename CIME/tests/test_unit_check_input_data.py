@@ -18,7 +18,10 @@ import glob
 import os
 import threading
 
-from CIME.case.check_input_data import _download_if_in_repo
+import pytest
+
+from CIME.case.check_input_data import _check_input_data_impl, _download_if_in_repo
+from CIME.utils import CIMEError
 
 
 def _stray_tmp_paths(root):
@@ -273,3 +276,22 @@ def test_download_if_in_repo_directory_download_fails_cleans_up_temp(tmp_path):
     assert success is False
     assert not (tmp_path / "somedir").exists()
     assert _stray_tmp_paths(tmp_path) == []
+
+
+def test_check_input_data_fails_without_lists(tmp_path):
+    """A check with no lists of input data to read is an error, not a pass."""
+    case = mock.MagicMock()
+
+    with pytest.raises(CIMEError, match="No .input_data_list files found"):
+        _check_input_data_impl(
+            case,
+            protocol=None,
+            address=None,
+            input_data_root=str(tmp_path),
+            data_list_dir=str(tmp_path),
+            download=False,
+            user=None,
+            passwd=None,
+            chksum=False,
+            ic_filepath=None,
+        )

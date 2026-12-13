@@ -21,12 +21,31 @@ def make_valid_case(path):
 
 class TestCaseSubmit(unittest.TestCase):
     def test_check_case(self):
-        case = mock.MagicMock()
-        # get_value arguments TEST, COMP_WAV, COMP_INTERFACE, BUILD_COMPLETE
-        case.get_value.side_effect = ["/tmp/caseroot", "", "", True]
-        case_submit.check_case(case, chksum=True)
+        """Submitting checks input data, except for system tests that read none."""
+        for testcase, reads_input_data in (
+            (None, True),  # not a system test
+            ("SMS", True),
+            ("TESTRUNPASS", False),
+        ):
+            with self.subTest(testcase=testcase):
+                case = mock.MagicMock()
+                case.get_value.side_effect = {
+                    "CASEROOT": "/tmp/caseroot",
+                    "TEST": testcase is not None,
+                    "TESTCASE": testcase,
+                    "BUILD_COMPLETE": True,
+                }.get
+                test_class = mock.Mock(reads_input_data=reads_input_data)
 
-        case.check_all_input_data.assert_called_with(chksum=True)
+                with mock.patch(
+                    "CIME.case.case_submit.find_system_test", return_value=test_class
+                ):
+                    case_submit.check_case(case, chksum=True)
+
+                if reads_input_data:
+                    case.check_all_input_data.assert_called_once_with(chksum=True)
+                else:
+                    case.check_all_input_data.assert_not_called()
 
     @mock.patch("CIME.case.case_submit.lock_file")
     @mock.patch("CIME.case.case_submit.unlock_file")

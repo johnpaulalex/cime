@@ -9,6 +9,8 @@ from re import A
 from unittest import mock
 from pathlib import Path
 
+import pytest
+
 import CIME.SystemTests
 from CIME.config import Config
 from CIME.hist_utils import NO_ORIGINAL
@@ -19,6 +21,7 @@ from CIME.SystemTests.system_tests_common import (
 )
 from CIME.SystemTests.system_tests_compare_two import SystemTestsCompareTwo
 from CIME.SystemTests.system_tests_compare_n import SystemTestsCompareN
+from CIME.utils import CIMEError
 
 CPLLOG = """
  tStamp_write: model date =   00010102       0 wall clock = 2023-09-19 19:39:42 avg dt =     0.33 dt =     0.33
@@ -168,6 +171,32 @@ def test_system_tests_init_does_not_call_set_value():
 
     # Assert
     assert offenders == {}
+
+
+class TestInputDataLists:
+    @pytest.mark.parametrize("has_list", [True, False])
+    def test_run_indv_creates_missing_lists(self, tmp_path, has_list):
+        """A run writes the lists of input data before checking them, if there are none."""
+        common, case, _ = create_system_test(tmp_path)
+        buildconf = Path(common._get_caseroot(), "Buildconf")
+        buildconf.mkdir()
+        if has_list:
+            (buildconf / "cpl.input_data_list").touch()
+
+        # Stop after the check, the rest of the run is not under test
+        case.check_all_input_data.side_effect = CIMEError("stop here")
+        with pytest.raises(CIMEError):
+            common.run_indv()
+
+        called = [
+            call[0]
+            for call in case.method_calls
+            if call[0] in ("create_namelists", "check_all_input_data")
+        ]
+        if has_list:
+            assert called == ["check_all_input_data"]
+        else:
+            assert called == ["create_namelists", "check_all_input_data"]
 
 
 class TestUnitSystemTests:

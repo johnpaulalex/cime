@@ -703,6 +703,12 @@ class SystemTestsCommon(object):
         run_type = self._case.get_value("RUN_TYPE")
         rundir = self._case.get_value("RUNDIR")
         if self.reads_input_data:
+            # SystemTestsCompareN does not run case.setup on the cases it clones, so they
+            # reach this point without the lists of input data that the check reads.
+            if not glob.glob(
+                os.path.join(self._caseroot, "Buildconf", "*.input_data_list")
+            ):
+                self._case.create_namelists()
             try:
                 self._case.check_all_input_data()
             except CIMEError:
@@ -1340,6 +1346,10 @@ class FakeTest(SystemTestsCommon):
     in utils.py will work with these classes.
     """
 
+    # fake.exe is a shell script. A subclass that also builds the real model, with
+    # _set_script(requires_exe=True), must set this back to True.
+    reads_input_data = False
+
     def __init__(self, case, expected=None, **kwargs):
         super(FakeTest, self).__init__(case, expected=expected, **kwargs)
         self._script = None
@@ -1586,10 +1596,6 @@ class TESTBUILDFAILEXC(FakeTest):
 
 
 class TESTRUNUSERXMLCHANGE(FakeTest):
-    # Otherwise the resubmitted run downloads the grid's meshes and maps, so a server
-    # outage fails the test.
-    reads_input_data = False
-
     def build_phase(self, sharedlib_only=False, model_only=False):
         caseroot = self._case.get_value("CASEROOT")
         rundir = self._case.get_value("RUNDIR")

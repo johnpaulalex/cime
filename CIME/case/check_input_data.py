@@ -503,10 +503,11 @@ def _check_input_data_impl(
     )
 
     data_list_files = find_files(data_list_dir, "*.input_data_list")
-    if not data_list_files:
-        logger.warning(
-            "WARNING: No .input_data_list files found in dir '{}'".format(data_list_dir)
-        )
+    expect(
+        data_list_files,
+        "No .input_data_list files found in dir '{}', run ./preview_namelists to "
+        "create them".format(data_list_dir),
+    )
 
     no_files_missing = True
     server = None
