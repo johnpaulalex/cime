@@ -69,6 +69,17 @@ class TestUserConcurrentMods(base.BaseTestCase):
                     if contents.count("model execution success") == 2:
                         break
 
+                # Without a job scheduler both runs finish inside create_test, so waiting
+                # cannot help. create_test still passes if the resubmitted run fails.
+                if not self._hasbatch:
+                    with open(os.path.join(casedir, "TestStatus.log"), "r") as fd:
+                        self.fail(
+                            "Expected 2 successful model executions\n"
+                            "CaseStatus:\n{}\nTestStatus.log (tail):\n{}".format(
+                                contents, fd.read()[-5000:]
+                            )
+                        )
+
                 time.sleep(5)
 
         rundir = utils.run_cmd_no_fail("./xmlquery RUNDIR --value", from_dir=casedir)

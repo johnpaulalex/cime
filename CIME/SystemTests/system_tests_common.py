@@ -121,6 +121,10 @@ def is_single_exe_case(case):
 
 
 class SystemTestsCommon(object):
+    # System tests whose executable reads no input data set this to False, so that they do not
+    # depend on the input data servers.
+    reads_input_data = True
+
     def __init__(
         self, case, expected=None, **kwargs
     ):  # pylint: disable=unused-argument
@@ -698,15 +702,16 @@ class SystemTestsCommon(object):
         stop_option = self._case.get_value("STOP_OPTION")
         run_type = self._case.get_value("RUN_TYPE")
         rundir = self._case.get_value("RUNDIR")
-        try:
-            self._case.check_all_input_data()
-        except CIMEError:
-            caseroot = self._case.get_value("CASEROOT")
-            raise CIMEError(
-                "Could not find all inputdata on any server, try "
-                "manually running `./check_input_data --download "
-                f"--verbose` from {caseroot!r}."
-            ) from None
+        if self.reads_input_data:
+            try:
+                self._case.check_all_input_data()
+            except CIMEError:
+                caseroot = self._case.get_value("CASEROOT")
+                raise CIMEError(
+                    "Could not find all inputdata on any server, try "
+                    "manually running `./check_input_data --download "
+                    f"--verbose` from {caseroot!r}."
+                ) from None
         if submit_resubmits is None:
             do_resub = self._case.get_value("BATCH_SYSTEM") != "none"
         else:
@@ -1581,6 +1586,10 @@ class TESTBUILDFAILEXC(FakeTest):
 
 
 class TESTRUNUSERXMLCHANGE(FakeTest):
+    # Otherwise the resubmitted run downloads the grid's meshes and maps, so a server
+    # outage fails the test.
+    reads_input_data = False
+
     def build_phase(self, sharedlib_only=False, model_only=False):
         caseroot = self._case.get_value("CASEROOT")
         rundir = self._case.get_value("RUNDIR")
