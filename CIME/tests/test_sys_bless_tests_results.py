@@ -13,14 +13,20 @@ class TestBlessTestResults(base.BaseTestCase):
     def setUp(self):
         super().setUp()
 
-        # Set a restrictive umask so we can test that SharedAreas used for
-        # recording baselines are working
-        restrictive_mask = 0o027
-        self._orig_umask = os.umask(restrictive_mask)
+        # Must come before the umask change: tearDown, which restores the umask, does not
+        # run when setUp skips.
         if not self._cprnc:
             self.skipTest(
                 "Test cannot run without cprnc program defined in config_machines.xml"
             )
+
+        # Other Python test files share this directory, so create it before the umask changes
+        os.makedirs(self._testroot, exist_ok=True)
+
+        # Set a restrictive umask so we can test that SharedAreas used for
+        # recording baselines are working
+        restrictive_mask = 0o027
+        self._orig_umask = os.umask(restrictive_mask)
 
     def tearDown(self):
         super().tearDown()

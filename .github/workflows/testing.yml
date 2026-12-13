@@ -362,12 +362,13 @@ jobs:
         if: ${{ failure() }}
         shell: bash
         run: |
-          tar -czvf ${{ github.workspace }}/testing-logs-${{ github.run_number }}-${{ matrix.model.name }}-${{ matrix.driver }}.tar.gz \
-            --ignore-failed-read \
+          # The container writes the cases as root, under a test root that the runner
+          # user cannot read, so tar needs sudo. Errors are not suppressed, so this step
+          # fails if anything could not be archived.
+          sudo tar -czvf ${{ github.workspace }}/testing-logs-${{ github.run_number }}-${{ matrix.model.name }}-${{ matrix.driver }}.tar.gz \
             ${{ github.workspace }}/storage/cases \
             ${{ github.workspace }}/storage/baselines \
-            ${{ github.workspace }}/storage/archive \
-            2>/dev/null || true
+            ${{ github.workspace }}/storage/archive
       - name: Upload testing logs
         if: ${{ failure() }}
         uses: actions/upload-artifact@v4
