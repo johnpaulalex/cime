@@ -11,10 +11,14 @@ from CIME.utils import run_cmd
 
 logger = logging.getLogger(__name__)
 
+# Give up on a server after 3 attempts that each stall for 60 s, so that CIME can try the
+# next one. By default wget waits 900 s and tries 20 times, which is 5 hours per file.
+STALL_ARGS = "--timeout=60 --tries=3 "
+
 
 class WGET(GenericServer):
     def __init__(self, address, user="", passwd=""):
-        self._args = "--no-check-certificate "
+        self._args = "--no-check-certificate " + STALL_ARGS
         if user:
             self._args += "--user {} ".format(user)
         if passwd:

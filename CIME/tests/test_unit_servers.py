@@ -6,6 +6,8 @@ These tests verify:
 3. is_protocol_available() API
 """
 
+from unittest import mock
+
 import pytest
 
 
@@ -136,3 +138,28 @@ class TestBackwardCompatibility:
 
         FTP = CIME.Servers.FTP
         assert FTP is not None
+
+
+class TestWgetStallLimits:
+    """Tests that a stalled server cannot hold up a wget call for hours."""
+
+    @pytest.mark.parametrize(
+        "method, args",
+        [
+            ("fileexists", ("file.nc",)),
+            ("getfile", ("file.nc", "/tmp/file.nc")),
+            ("getdirectory", ("subdir", "/tmp")),
+        ],
+    )
+    def test_commands_limit_timeout_and_tries(self, method, args):
+        """Every wget command limits how long a stall lasts and how often it retries."""
+        from CIME.Servers.wget import WGET
+
+        with mock.patch(
+            "CIME.Servers.wget.run_cmd", return_value=(0, "", "")
+        ) as run_cmd:
+            assert getattr(WGET("https://server"), method)(*args)
+
+        command = run_cmd.call_args[0][0]
+        assert "--timeout=60" in command
+        assert "--tries=3" in command
