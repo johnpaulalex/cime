@@ -18,15 +18,24 @@ set -Eeuo pipefail
 # docker/README.md).
 #
 # Usage (from this repo's checkout, which must be the "cime" submodule of
-# a full E3SM checkout):
+# a full checkout of the model named by CIME_MODEL, "e3sm" by default):
 #
 #   ./docker/generate_inputdata.sh              # generate, build, push
 #   ./docker/generate_inputdata.sh --skip-push  # generate only
 #
+# The image holds the data for both models, whose input files differ. Generate
+# CESM's first, into the E3SM checkout, so that the E3SM run builds an image
+# with both:
+#
+#   <cesm>/cime$ CIME_MODEL=cesm OUT_DIR=<e3sm>/cime/docker/inputdata \
+#                    ./docker/generate_inputdata.sh --skip-push
+#   <e3sm>/cime$ ./docker/generate_inputdata.sh
+#
 # Populates docker/inputdata/ (default; override with OUT_DIR) with every
 # file needed to:
 #   - run the cime_developer test suite (CIME.get_tests._CIME_TESTS),
-#     across every unique grid/compset pair it uses
+#     across every unique grid/compset pair it uses (E3SM), or the grid/compset
+#     pairs that CIME/tests/test_sys_*.py use (CESM)
 #   - run infrastructure system tests that are not part of cime_developer
 #   - run tools/mapping/gen_domain_files/test_gen_domain.sh
 #
@@ -65,9 +74,33 @@ done
 
 # config_machines.xml defining the "docker" machine used by all of these
 # cases; normally supplied by the CI image's /root/.cime, not present in
-# a bare E3SM checkout.
+# a bare model checkout.
+export CIME_MODEL="${CIME_MODEL:-e3sm}"
 MACHINES_DIR="$(mktemp -d)"
-cp "${SCRIPT_DIR}/.cime/config_machines.v2.xml" "${MACHINES_DIR}/config_machines.xml"
+case "$CIME_MODEL" in
+    e3sm)
+        machines_file="config_machines.v2.xml"
+        newcase_args=()
+        ;;
+    # CESM's schema rejects the v2 file. config_machines.v3.xml has only the
+    # hostname match, the machine's settings are in this one.
+    cesm)
+        machines_file="docker/config_machines.xml"
+        # CESM refuses grid and compset pairs that are not scientifically tested
+        newcase_args=(--run-unsupported)
+        # CESM's preview_namelists reads the ESMF version from this file, and
+        # nothing else, so a real ESMF is not needed.
+        if [[ -z "${ESMFMKFILE:-}" ]]; then
+            export ESMFMKFILE="${MACHINES_DIR}/esmf.mk"
+            printf 'ESMF_VERSION_MAJOR=8\nESMF_VERSION_MINOR=9\n' > "$ESMFMKFILE"
+        fi
+        ;;
+    *)
+        echo "ERROR: CIME_MODEL must be 'e3sm' or 'cesm', got '${CIME_MODEL}'." >&2
+        exit 1
+        ;;
+esac
+cp "${SCRIPT_DIR}/.cime/${machines_file}" "${MACHINES_DIR}/config_machines.xml"
 
 # Env vars config_machines.xml's "docker" entry expects, normally set by
 # docker/entrypoint.sh's activate_pixi_env()/compute_container_cores().
@@ -75,7 +108,6 @@ cp "${SCRIPT_DIR}/.cime/config_machines.v2.xml" "${MACHINES_DIR}/config_machines
 # via $ENV{...}), not point anywhere meaningful, since we're not
 # compiling/linking anything here -- these are all data-only compsets.
 export DOCKER_MAX_TASKS="${DOCKER_MAX_TASKS:-$(nproc)}"
-export CIME_MODEL="${CIME_MODEL:-e3sm}"
 export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}"
 export PKG_CONFIG_PATH="${PKG_CONFIG_PATH:-}"
 
@@ -83,10 +115,21 @@ git config --global user.name "data-gen" 2>/dev/null || true
 git config --global user.email "data-gen@example.com" 2>/dev/null || true
 git config --global --add safe.directory "*" 2>/dev/null || true
 
-# Derive the unique (grid, compset) pairs actually used by cime_developer,
-# so this script tracks that test list automatically instead of duplicating
-# it here.
-pairs="$(
+if [[ "$CIME_MODEL" == "cesm" ]]; then
+    # The pairs with input data that CIME/tests/test_sys_*.py run for CESM.
+    # CESM cannot create some of cime_developer's, such as ADESP.
+    pairs="f09_g16|A
+f09_g16|X
+f19_f19|A
+f19_g16|A
+f19_g16|X
+f45_g37|A
+ne30_g16|A"
+else
+    # Derive the unique (grid, compset) pairs actually used by cime_developer,
+    # so this script tracks that test list automatically instead of duplicating
+    # it here.
+    pairs="$(
     cd "$CIME_ROOT" && python3 -c "
 from CIME.get_tests import _CIME_TESTS
 pairs = sorted({(t.split('.')[1], t.split('.')[2]) for t in _CIME_TESTS['cime_developer']['tests']})
@@ -94,6 +137,7 @@ for grid, compset in pairs:
     print('{}|{}'.format(grid, compset))
 "
 )"
+fi
 
 cd "$CIME_ROOT/scripts"
 
@@ -102,10 +146,14 @@ while IFS='|' read -r grid compset; do
     echo "=== Creating case: grid=${grid} compset=${compset} ==="
     rm -rf "$casename"
     python3 ./create_newcase --case "$casename" --res "$grid" --compset "$compset" \
-        --machine docker --extra-machines-dir "$MACHINES_DIR" -i "$OUT_DIR"
+        --machine docker --extra-machines-dir "$MACHINES_DIR" -i "$OUT_DIR" \
+        ${newcase_args[@]+"${newcase_args[@]}"}
 
     pushd "$casename" >/dev/null
     python3 ./case.setup
+    # check_input_data reads the file lists that this writes. case.setup also
+    # writes them for E3SM, but not for CESM.
+    python3 ./preview_namelists
     echo "--- Downloading input data for ${grid}/${compset} ---"
     python3 ./check_input_data --download
     popd >/dev/null

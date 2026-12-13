@@ -168,21 +168,29 @@ data into its own image, built and pushed **locally** (from a network
 that can actually reach the data servers), and CI extracts it via
 `docker create` + `docker cp` before running tests.
 
-To (re)build and push it, from this repo's checkout (which must be the
-`cime` submodule of a full E3SM checkout) and a network that can reach
-NERSC/LCRC/the CGD SVN mirror -- no container needed:
+The image holds the data for both E3SM and CESM, whose grids and data
+models read different files. To (re)build and push it, use a network that
+can reach NERSC/LCRC/the CGD servers -- no container needed. This repo's
+checkout must be the `cime` submodule of a full checkout of the model named
+by `CIME_MODEL` (default `e3sm`). Generate CESM's data first, into the E3SM
+checkout, so that the second command builds an image with both:
 
 ```bash
-./docker/generate_inputdata.sh              # generate, build, and push in one go
-./docker/generate_inputdata.sh --skip-push  # generate only, e.g. to inspect docker/inputdata/ first
+# In <cesm>/cime: generate only
+CIME_MODEL=cesm OUT_DIR=<e3sm>/cime/docker/inputdata ./docker/generate_inputdata.sh --skip-push
+# In <e3sm>/cime: generate, build, and push
+./docker/generate_inputdata.sh
 ```
 
+The new tag must be pushed before the PR that bumps `INPUTDATA_VERSION` is
+merged: CI fails if it cannot pull that tag.
+
 `generate_inputdata.sh` runs `create_newcase`/`case.setup`/
-`check_input_data` directly on the host: CIME's core scripts have zero
-Python dependencies, and only need `svn`/`wget`/`git` plus a
-`config_machines.xml` defining the "docker" machine (normally supplied
+`preview_namelists`/`check_input_data` directly on the host: CIME's core
+scripts have zero Python dependencies, and only need `svn`/`wget`/`git` plus
+a `config_machines.xml` defining the "docker" machine (normally supplied
 by the CI image's `/root/.cime`, copied here from
-[`.cime/config_machines.v2.xml`](./.cime/config_machines.v2.xml)). If
+[`.cime/`](./.cime)). If
 `svn` isn't already on `PATH`, the script provisions it itself via a
 small local pixi env ([`inputdata-env/`](./inputdata-env)) rather than
 requiring root/apt. It then builds and pushes
@@ -196,11 +204,12 @@ tag to pull, so bump it in the same PR whenever you regenerate the data
 reference CI uses explicit and reviewable instead of a mutable tag that
 could silently go stale.
 
-`generate_inputdata.sh` derives its file list from
+`generate_inputdata.sh` derives its E3SM file list from
 `CIME.get_tests._CIME_TESTS['cime_developer']`, so it stays in sync if
 that test list changes -- rerun it (with a bumped version) when it
-does. Unit tests aren't included since they mock all
-network/server access.
+does. The CESM grid/compset pairs are listed in the script, so add to them
+if `CIME/tests/test_sys_*.py` start using others. Unit tests aren't included
+since they mock all network/server access.
 
 ### Running without a shell
 
